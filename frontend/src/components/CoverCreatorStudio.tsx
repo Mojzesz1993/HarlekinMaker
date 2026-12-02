@@ -152,6 +152,7 @@ export const CoverCreatorStudio: React.FC<Props> = ({
   const [loadingArt, setLoadingArt] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [infoNotice, setInfoNotice] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -447,8 +448,10 @@ export const CoverCreatorStudio: React.FC<Props> = ({
     if (!ensureApiKey()) return;
     setLoadingCopy(true);
     setError('');
+    setInfoNotice('');
     try {
       const res = await api.generateCoverCopy(project.id);
+      if (res.notice) setInfoNotice(res.notice);
       setDesign((d) => ({
         ...d,
         author_name: d.author_name.trim() || res.author_pen_name_suggestion,
@@ -471,8 +474,10 @@ export const CoverCreatorStudio: React.FC<Props> = ({
     if (!ensureApiKey()) return;
     setLoadingArt(true);
     setError('');
+    setInfoNotice('');
     try {
       const res = await api.generateCoverArt(project.id, design.art_prompt, true);
+      if (res.notice) setInfoNotice(res.notice);
       setDesign((d) => ({
         ...d,
         background_svg: res.background_svg || '',
@@ -545,6 +550,11 @@ export const CoverCreatorStudio: React.FC<Props> = ({
       {error && (
         <div className="rounded-xl border border-red-800/70 bg-red-950/60 px-4 py-3 text-xs text-red-200">
           {error}
+        </div>
+      )}
+      {infoNotice && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-xs text-amber-200">
+          {infoNotice}
         </div>
       )}
 

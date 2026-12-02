@@ -147,15 +147,17 @@ export interface CoverCopySuggestion {
   epigraph_text: string;
   epigraph_author: string;
   art_prompt_suggestion: string;
+  notice?: string;
 }
 
 export interface CoverArtResponse {
-  mode: 'raster_ai' | 'svg_ai';
+  mode: 'raster_ai' | 'svg_ai' | 'procedural_fallback';
   background_svg: string;
   background_image_data_url: string;
   suggested_bg_start?: string;
   suggested_bg_end?: string;
   suggested_accent?: string;
+  notice?: string;
 }
 
 export interface ProjectSummary {

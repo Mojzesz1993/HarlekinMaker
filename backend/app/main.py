@@ -566,8 +566,7 @@ async def api_generate_cover_copy(project_id: str):
     if not proj:
         raise HTTPException(status_code=404, detail="Nie znaleziono projektu.")
     try:
-        res = await generate_cover_copy(project_id)
-        return res.model_dump()
+        return await generate_cover_copy(project_id)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
