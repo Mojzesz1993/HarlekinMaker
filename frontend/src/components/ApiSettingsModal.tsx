@@ -12,8 +12,8 @@ interface Props {
 
 export const ApiSettingsModal: React.FC<Props> = ({ open, onClose, settings, onSaved }) => {
   const [apiKeyInput, setApiKeyInput] = useState('');
-  const [planningModel, setPlanningModel] = useState('gemini-3.8-flash');
-  const [proseModel, setProseModel] = useState('gemini-3.8-flash');
+  const [planningModel, setPlanningModel] = useState('gemini-3.5-flash-lite');
+  const [proseModel, setProseModel] = useState('gemini-3.5-flash-lite');
   const [memoryModel, setMemoryModel] = useState('gemini-3.5-flash-lite');
   const [models, setModels] = useState<ModelOption[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);

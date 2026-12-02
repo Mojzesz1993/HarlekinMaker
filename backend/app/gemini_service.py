@@ -1,14 +1,15 @@
-"""Serwis integracji z Google Gemini API (google-genai) z obsługą retry, fallbacku modeli, safety i telemetrii tokenów."""
+"""Serwis integracji z Google Gemini API (google-genai) z obsługą retry, fallbacku modeli przy 404/503, safety i telemetrii tokenów."""
 
 import asyncio
 import logging
+import time
 from typing import Any, Dict, List, Optional, Type, TypeVar
 
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
 
-from .database import add_project_tokens, get_raw_api_key
+from .database import add_project_tokens, get_conn, get_raw_api_key
 
 logger = logging.getLogger("harlekin.gemini")
 
@@ -16,12 +17,12 @@ T = TypeVar("T", bound=BaseModel)
 
 CURATED_DEFAULT_MODELS = [
     {
-        "id": "gemini-3.8-flash",
-        "display_name": "Gemini 3.8 Flash (Najnowszy rekomendowany model główny)",
+        "id": "gemini-3.5-flash-lite",
+        "display_name": "Gemini 3.5 Flash Lite (Rekomendowany — najszybszy i najstabilniejszy bez błędów 503)",
     },
     {
-        "id": "gemini-3.5-flash-lite",
-        "display_name": "Gemini 3.5 Flash Lite (Bardzo szybki i odporny na przeciążenia — świetny na Free Tier)",
+        "id": "gemini-3.8-flash",
+        "display_name": "Gemini 3.8 Flash (Najnowszy model główny — w godzinach szczytu przełącza się awaryjnie na 3.5 Lite)",
     },
     {
         "id": "gemini-3.7-flash",
@@ -37,49 +38,53 @@ CURATED_DEFAULT_MODELS = [
     },
 ]
 
-# Łańcuch awaryjny (fallback) uruchamiany natychmiast, gdy wybrany model zwróci 404 (wycofany),
-# 503 (przeciążenie serwerów Google po wewnętrznych próbach SDK) lub limit: 0 na darmowym planie.
 FALLBACK_MODEL_CHAIN = [
-    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
     "gemini-3.1-flash-lite",
     "gemini-3.7-flash",
     "gemini-3.5-flash",
 ]
 
+# Krótkotrwała pamięć przeciążonych modeli (model_id -> timestamp wygaśnięcia blokady 503)
+_overloaded_until: Dict[str, float] = {}
+
 
 def _normalize_model_id(model: str) -> str:
     m = (model or "").strip().replace("models/", "")
     if m.startswith("gemini-2.5"):
-        return "gemini-3.8-flash"
-    return m or "gemini-3.8-flash"
+        return "gemini-3.5-flash-lite"
+    return m or "gemini-3.5-flash-lite"
 
 
 def _build_candidate_models(primary_model: str) -> List[str]:
+    now = time.time()
     primary = _normalize_model_id(primary_model)
-    chain = [primary]
-    for fb in FALLBACK_MODEL_CHAIN:
-        if fb not in chain:
-            chain.append(fb)
-    return chain
+    raw_chain = [primary] + [fb for fb in FALLBACK_MODEL_CHAIN if fb != primary]
+    # Modele nieoznaczone jako chwilowo przeciążone idą na początek, przeciążone na koniec
+    healthy = [m for m in raw_chain if _overloaded_until.get(m, 0) <= now]
+    cooling = [m for m in raw_chain if _overloaded_until.get(m, 0) > now]
+    return healthy + cooling
 
 
-def _should_switch_model_immediately(err_text: str) -> bool:
+def _is_permanent_model_error(err_text: str) -> bool:
     low = err_text.lower()
     return (
         "404" in low
         or "not_found" in low
         or "no longer available" in low
         or "limit: 0" in low
-        or "503" in low
-        or "unavailable" in low
-        or "high demand" in low
     )
 
 
-def _is_overload_error(err_text: str) -> bool:
+def _is_overload_or_rate_error(err_text: str) -> bool:
     low = err_text.lower()
-    return "503" in low or "unavailable" in low or "high demand" in low
+    return (
+        "503" in low
+        or "unavailable" in low
+        or "high demand" in low
+        or ("429" in low and "limit: 0" not in low)
+    )
 
 
 def _build_client(override_api_key: Optional[str] = None) -> genai.Client:
@@ -163,7 +168,6 @@ def list_available_models(override_api_key: Optional[str] = None) -> List[Dict[s
     if not live_models:
         return list(CURATED_DEFAULT_MODELS)
 
-    # Wypromuj rekomendowane modele na początek listy, jeśli są dostępne na koncie
     live_by_id = {m["id"]: m for m in live_models}
     ordered: List[Dict[str, str]] = []
     used = set()
@@ -185,9 +189,8 @@ async def generate_structured(
     prompt: str,
     response_schema: Type[T],
     temperature: float = 0.75,
-    max_retries_per_model: int = 2,
 ) -> T:
-    """Wywołuje Gemini API ze schematem Pydantic oraz automatycznym fallbackiem modelu przy 404/503."""
+    """Wywołuje Gemini API ze schematem Pydantic oraz wielofalowym fallbackiem przy błędach 503/404."""
     client = _build_client()
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
@@ -197,11 +200,11 @@ async def generate_structured(
         safety_settings=_literary_safety_settings(),
     )
 
-    candidates = _build_candidate_models(model)
     last_err: Optional[Exception] = None
-
-    for cand_idx, cand_model in enumerate(candidates):
-        for attempt in range(1, max_retries_per_model + 1):
+    # Do 3 fal po dostępnych modelach z rosnącym odstępem przy chwilowym przeciążeniu 503
+    for wave in range(1, 4):
+        candidates = _build_candidate_models(model)
+        for cand_model in candidates:
             try:
                 response = await asyncio.to_thread(
                     client.models.generate_content,
@@ -209,6 +212,7 @@ async def generate_structured(
                     contents=prompt,
                     config=config,
                 )
+                _overloaded_until.pop(cand_model, None)
                 _record_usage(project_id, response)
                 parsed = getattr(response, "parsed", None)
                 if parsed is not None and isinstance(parsed, response_schema):
@@ -221,23 +225,31 @@ async def generate_structured(
                 last_err = exc
                 err_str = str(exc)
                 logger.warning(
-                    "Błąd wywołania strukturalnego Gemini [model=%s, próba=%d/%d]: %s",
+                    "Błąd strukturalny Gemini [fala=%d, model=%s]: %s",
+                    wave,
                     cand_model,
-                    attempt,
-                    max_retries_per_model,
                     err_str[:220],
                 )
-                if _should_switch_model_immediately(err_str):
-                    break  # Przejdź od razu do kolejnego modelu w łańcuchu fallbacku
-                if attempt < max_retries_per_model:
-                    await asyncio.sleep(2 * attempt)
-                elif _is_overload_error(err_str) and cand_idx + 1 < len(candidates):
-                    logger.info(
-                        "Model %s jest chwilowo przeciążony (503) — przełączam awaryjnie na %s",
-                        cand_model,
-                        candidates[cand_idx + 1],
+                if _is_permanent_model_error(err_str):
+                    _overloaded_until[cand_model] = time.time() + 3600
+                    continue
+                if _is_overload_or_rate_error(err_str):
+                    _overloaded_until[cand_model] = time.time() + 180
+                    continue
+                await asyncio.sleep(2)
+
+        if wave < 3:
+            wait_s = 4 * wave
+            if project_id:
+                with get_conn() as conn:
+                    conn.execute(
+                        "UPDATE projects SET job_message = ? WHERE id = ?",
+                        (
+                            f"Serwery Gemini są chwilowo obciążone (503) — automatyczne ponawianie próby (fala {wave + 1}/3 za {wait_s}s)...",
+                            project_id,
+                        ),
                     )
-                    break
+            await asyncio.sleep(wait_s)
 
     raise RuntimeError(f"Błąd komunikacji z Gemini API ({model}): {last_err}")
 
@@ -249,9 +261,8 @@ async def generate_prose(
     prompt: str,
     temperature: float = 0.85,
     max_output_tokens: int = 16384,
-    max_retries_per_model: int = 2,
 ) -> str:
-    """Generuje czysty tekst literacki sceny z obsługą retry i automatycznym fallbackiem modelu przy 404/503."""
+    """Generuje czysty tekst literacki sceny z wielofalowym fallbackiem przy błędach 503/404."""
     client = _build_client()
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
@@ -260,11 +271,10 @@ async def generate_prose(
         safety_settings=_literary_safety_settings(),
     )
 
-    candidates = _build_candidate_models(model)
     last_err: Optional[Exception] = None
-
-    for cand_idx, cand_model in enumerate(candidates):
-        for attempt in range(1, max_retries_per_model + 1):
+    for wave in range(1, 4):
+        candidates = _build_candidate_models(model)
+        for cand_model in candidates:
             try:
                 response = await asyncio.to_thread(
                     client.models.generate_content,
@@ -272,6 +282,7 @@ async def generate_prose(
                     contents=prompt,
                     config=config,
                 )
+                _overloaded_until.pop(cand_model, None)
                 _record_usage(project_id, response)
                 text = (response.text or "").strip()
                 if not text:
@@ -288,23 +299,21 @@ async def generate_prose(
                 last_err = exc
                 err_str = str(exc)
                 logger.warning(
-                    "Błąd generowania prozy Gemini [model=%s, próba=%d/%d]: %s",
+                    "Błąd generowania prozy Gemini [fala=%d, model=%s]: %s",
+                    wave,
                     cand_model,
-                    attempt,
-                    max_retries_per_model,
                     err_str[:220],
                 )
-                if _should_switch_model_immediately(err_str):
-                    break
-                if attempt < max_retries_per_model:
-                    await asyncio.sleep(2 * attempt)
-                elif _is_overload_error(err_str) and cand_idx + 1 < len(candidates):
-                    logger.info(
-                        "Model %s jest chwilowo przeciążony (503) — przełączam awaryjnie na %s",
-                        cand_model,
-                        candidates[cand_idx + 1],
-                    )
-                    break
+                if _is_permanent_model_error(err_str):
+                    _overloaded_until[cand_model] = time.time() + 3600
+                    continue
+                if _is_overload_or_rate_error(err_str):
+                    _overloaded_until[cand_model] = time.time() + 180
+                    continue
+                await asyncio.sleep(2)
+
+        if wave < 3:
+            await asyncio.sleep(5 * wave)
 
     raise RuntimeError(f"Błąd generowania tekstu w Gemini API ({model}): {last_err}")
 

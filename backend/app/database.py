@@ -22,8 +22,8 @@ load_dotenv(BASE_DIR / ".env")
 
 DEFAULT_SETTINGS = {
     "api_key": "",
-    "planning_model": "gemini-3.8-flash",
-    "prose_model": "gemini-3.8-flash",
+    "planning_model": "gemini-3.5-flash-lite",
+    "prose_model": "gemini-3.5-flash-lite",
     "memory_model": "gemini-3.5-flash-lite",
 }
 
