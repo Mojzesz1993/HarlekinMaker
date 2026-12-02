@@ -1,0 +1,13 @@
+backend/.venv/
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+**/__pycache__/
+*.pyc
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
