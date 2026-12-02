@@ -14,6 +14,8 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+COVERS_DIR = DATA_DIR / "covers"
+COVERS_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "harlekin_maker.db"
 
 # Załaduj ewentualny plik .env z katalogu głównego lub backend/
@@ -141,6 +143,9 @@ def init_db() -> None:
         conn.execute(
             "UPDATE settings SET value = 'gemini-3.5-flash-lite' WHERE key = 'memory_model' AND value LIKE 'gemini-2.5%';"
         )
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(projects)").fetchall()}
+        if "cover_design_json" not in cols:
+            conn.execute("ALTER TABLE projects ADD COLUMN cover_design_json TEXT NOT NULL DEFAULT '{}';")
 
 
 def get_settings() -> Dict[str, Any]:
@@ -277,9 +282,15 @@ def list_projects() -> List[Dict[str, Any]]:
             d["parameters"] = json.loads(d.pop("parameters_json") or "{}")
             d.pop("story_bible_json", None)
             d.pop("rolling_memory_json", None)
+            d.pop("cover_design_json", None)
+            d["has_cover_image"] = get_cover_png_path(d["id"]).exists()
             d["written_pages"] = round(d["total_chars"] / 1800.0, 1)
             result.append(d)
         return result
+
+
+def get_cover_png_path(project_id: str) -> Path:
+    return COVERS_DIR / f"{project_id}.png"
 
 
 def get_project_full(project_id: str) -> Optional[Dict[str, Any]]:
@@ -292,6 +303,8 @@ def get_project_full(project_id: str) -> Optional[Dict[str, Any]]:
         p["parameters"] = json.loads(p.pop("parameters_json") or "{}")
         p["story_bible"] = json.loads(p.pop("story_bible_json") or "{}")
         p["rolling_memory"] = json.loads(p.pop("rolling_memory_json") or "{}")
+        p["cover_design"] = json.loads(p.pop("cover_design_json", "{}") or "{}")
+        p["has_cover_image"] = get_cover_png_path(project_id).exists()
 
         ch_rows = conn.execute(
             "SELECT * FROM chapters WHERE project_id = ? ORDER BY chapter_number ASC",
@@ -343,6 +356,12 @@ def get_project_full(project_id: str) -> Optional[Dict[str, Any]]:
 
 
 def delete_project(project_id: str) -> bool:
+    cover_file = get_cover_png_path(project_id)
+    if cover_file.exists():
+        try:
+            cover_file.unlink()
+        except OSError:
+            pass
     with get_conn() as conn:
         cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         return cur.rowcount > 0

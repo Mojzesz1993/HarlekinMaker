@@ -186,6 +186,14 @@ export const Stage3WriterStudio: React.FC<Props> = ({
                 {label}
               </a>
             ))}
+            {project.has_cover_image && (
+              <a
+                href={api.getCoverPngUrl(project.id, true)}
+                className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/20"
+              >
+                Okładka PNG
+              </a>
+            )}
           </div>
         </div>
       </div>

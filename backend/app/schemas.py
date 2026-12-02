@@ -194,3 +194,61 @@ class UpdateSettingsRequest(BaseModel):
     planning_model: Optional[str] = None
     prose_model: Optional[str] = None
     memory_model: Optional[str] = None
+
+
+# --- Kreator Okładki i Strony Tytułowej ---
+
+class CoverDesign(BaseModel):
+    author_name: str = ""
+    series_name: str = ""
+    tagline: str = ""
+    publisher: str = "Wydawnictwo HarlekinMaker"
+    publication_place_and_year: str = "2026"
+    dedication: str = ""
+    epigraph_text: str = ""
+    epigraph_author: str = ""
+    blurb: str = ""
+    palette_id: str = "gold_crimson"
+    bg_color_start: str = "#3b0a1e"
+    bg_color_mid: str = "#1a0b26"
+    bg_color_end: str = "#09070f"
+    accent_color: str = "#f59e0b"
+    text_color: str = "#fafaf9"
+    frame_style: str = "harlekin_gold"
+    layout_style: str = "classic_centered"
+    font_style: str = "serif_classic"
+    overlay_dim: int = Field(default=30, ge=0, le=90)
+    vignette_strength: int = Field(default=55, ge=0, le=100)
+    art_prompt: str = ""
+    background_svg: str = ""
+    background_image_data_url: str = ""
+
+
+class CoverCopyGenerationOutput(BaseModel):
+    author_pen_name_suggestion: str = Field(description="Propozycja dobrze brzmiącego pseudonimu literackiego pasującego do gatunku i języka książki")
+    series_name_suggestion: str = Field(description="Propozycja nazwy serii wydawniczej (np. 'Kolekcja Namiętności', 'Kroniki Mroku')")
+    tagline: str = Field(description="Krótkie, intrygujące hasło na przód okładki (1 zdanie, max 12 słów)")
+    blurb: str = Field(description="Magnetyczny opis wydawniczy na IV stronę okładki (2-3 akapity budujące napięcie bez zdradzania finału)")
+    dedication: str = Field(description="Krótka, poruszająca dedykacja na stronę przedtytułową")
+    epigraph_text: str = Field(description="Literackie motto (epigraf) otwierające powieść, dopasowane do jej tematu")
+    epigraph_author: str = Field(description="Autor motta (fikcyjny dokument ze świata powieści lub klasyczne powiedzenie)")
+    art_prompt_suggestion: str = Field(description="Plastyczny opis sceny/symboliki na ilustrację okładkową")
+
+
+class CoverSvgArtOutput(BaseModel):
+    svg_markup: str = Field(
+        description="Kompletny kod <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 1280'>...</svg> z wielowarstwową ilustracją artystyczną tła okładki BEZ żadnych napisów (<text>)"
+    )
+    suggested_bg_start: str = Field(description="Kolor HEX góry tła, np. #2b0918")
+    suggested_bg_end: str = Field(description="Kolor HEX dołu tła, np. #08060c")
+    suggested_accent: str = Field(description="Kolor HEX złotych/jasnych akcentów i tekstu tytułu, np. #f59e0b")
+
+
+class SaveCoverRequest(BaseModel):
+    cover_design: CoverDesign
+    rendered_png_data_url: Optional[str] = None
+
+
+class GenerateCoverArtRequest(BaseModel):
+    art_prompt: str = ""
+    prefer_raster_image_model: bool = True

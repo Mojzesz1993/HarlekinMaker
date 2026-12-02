@@ -12,11 +12,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .cover_service import (
+    generate_cover_artwork,
+    generate_cover_copy,
+    save_cover_design_and_png,
+)
 from .database import (
     count_words,
     create_project,
     delete_project,
     get_conn,
+    get_cover_png_path,
     get_project_full,
     get_settings,
     init_db,
@@ -58,8 +64,10 @@ from .presets import (
 from .schemas import (
     AIRevisionRequest,
     CreateProjectRequest,
+    GenerateCoverArtRequest,
     SaveChapterScenesRequest,
     SaveChaptersRequest,
+    SaveCoverRequest,
     UpdateProjectConfigRequest,
     UpdateSceneContentRequest,
     UpdateSettingsRequest,
@@ -145,8 +153,8 @@ def api_import_project(payload: Dict[str, Any] = Body(...)):
             INSERT INTO projects (
                 id, title, subtitle, logline, topic, target_language, outline_in_polish,
                 target_pages, stage, parameters_json, story_bible_json, rolling_memory_json,
-                prompt_tokens, completion_tokens, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                cover_design_json, prompt_tokens, completion_tokens, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 new_pid,
@@ -161,6 +169,7 @@ def api_import_project(payload: Dict[str, Any] = Body(...)):
                 json.dumps(payload.get("parameters", {}), ensure_ascii=False),
                 json.dumps(payload.get("story_bible", {}), ensure_ascii=False),
                 json.dumps(payload.get("rolling_memory", {}), ensure_ascii=False),
+                json.dumps(payload.get("cover_design", {}), ensure_ascii=False),
                 int(payload.get("prompt_tokens", 0)),
                 int(payload.get("completion_tokens", 0)),
                 now,
@@ -539,6 +548,58 @@ async def api_polish_chapter(project_id: str, chapter_id: str):
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     return {"started": True}
+
+
+# --- Kreator Okładki i Strony Tytułowej ---
+
+@app.put("/api/projects/{project_id}/cover")
+def api_save_cover(project_id: str, req: SaveCoverRequest):
+    proj = get_project_full(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Nie znaleziono projektu.")
+    return save_cover_design_and_png(project_id, req.cover_design, req.rendered_png_data_url)
+
+
+@app.post("/api/projects/{project_id}/cover/generate-copy")
+async def api_generate_cover_copy(project_id: str):
+    proj = get_project_full(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Nie znaleziono projektu.")
+    try:
+        res = await generate_cover_copy(project_id)
+        return res.model_dump()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/projects/{project_id}/cover/generate-art")
+async def api_generate_cover_art(project_id: str, req: GenerateCoverArtRequest):
+    proj = get_project_full(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Nie znaleziono projektu.")
+    try:
+        return await generate_cover_artwork(
+            project_id=project_id,
+            custom_art_prompt=req.art_prompt,
+            prefer_raster=req.prefer_raster_image_model,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/projects/{project_id}/cover.png")
+def api_get_cover_png(project_id: str, download: bool = Query(default=False)):
+    proj = get_project_full(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Nie znaleziono projektu.")
+    cover_path = get_cover_png_path(project_id)
+    if not cover_path.exists():
+        raise HTTPException(status_code=404, detail="Okładka nie została jeszcze zapisana.")
+    headers = {}
+    if download:
+        fn = quote(get_export_filename(proj, "okladka.png"))
+        headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{fn}"
+    return FileResponse(str(cover_path), media_type="image/png", headers=headers)
 
 
 # --- Eksport plików ---

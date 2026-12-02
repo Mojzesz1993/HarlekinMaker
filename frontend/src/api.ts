@@ -1,5 +1,8 @@
 import type {
   Chapter,
+  CoverArtResponse,
+  CoverCopySuggestion,
+  CoverDesign,
   MetaResponse,
   ModelOption,
   ProjectFull,
@@ -126,6 +129,33 @@ export const api = {
     }),
   polishChapter: (id: string, chapterId: string) =>
     request<{ started: boolean }>(`/api/projects/${id}/chapters/${chapterId}/polish`, { method: 'POST' }),
+
+  // Kreator Okładki i Strony Tytułowej
+  saveCover: (id: string, coverDesign: CoverDesign, renderedPngDataUrl?: string) =>
+    request<ProjectFull>(`/api/projects/${id}/cover`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        cover_design: coverDesign,
+        rendered_png_data_url: renderedPngDataUrl || null,
+      }),
+    }),
+  generateCoverCopy: (id: string) =>
+    request<CoverCopySuggestion>(`/api/projects/${id}/cover/generate-copy`, { method: 'POST' }),
+  generateCoverArt: (id: string, artPrompt: string, preferRaster: boolean = true) =>
+    request<CoverArtResponse>(`/api/projects/${id}/cover/generate-art`, {
+      method: 'POST',
+      body: JSON.stringify({
+        art_prompt: artPrompt,
+        prefer_raster_image_model: preferRaster,
+      }),
+    }),
+  getCoverPngUrl: (id: string, download: boolean = false, cacheBust?: string) => {
+    const params = new URLSearchParams();
+    if (download) params.set('download', 'true');
+    if (cacheBust) params.set('t', cacheBust);
+    const qs = params.toString();
+    return `/api/projects/${id}/cover.png${qs ? `?${qs}` : ''}`;
+  },
 
   getExportUrl: (id: string, fmt: 'docx' | 'epub' | 'pdf' | 'md' | 'md_outline' | 'txt' | 'json') =>
     `/api/projects/${id}/export/${fmt}`,

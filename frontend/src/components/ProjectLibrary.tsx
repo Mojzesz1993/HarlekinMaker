@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { BookOpen, Feather, Plus, Trash2, Upload } from 'lucide-react';
+import { api } from '../api';
 import type { ProjectStage, ProjectSummary } from '../types';
 
 interface Props {
@@ -130,12 +131,23 @@ export const ProjectLibrary: React.FC<Props> = ({
                     </button>
                   </div>
 
-                  <h3 className="line-clamp-1 text-base font-bold text-stone-100 group-hover:text-amber-300">
-                    {p.title}
-                  </h3>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-400">
-                    {p.logline || p.topic}
-                  </p>
+                  <div className="flex gap-3.5">
+                    {p.has_cover_image && (
+                      <img
+                        src={api.getCoverPngUrl(p.id, false, p.updated_at)}
+                        alt={p.title}
+                        className="h-24 w-16 shrink-0 rounded-md border border-stone-700 object-cover shadow-md"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <h3 className="line-clamp-1 text-base font-bold text-stone-100 group-hover:text-amber-300">
+                        {p.title}
+                      </h3>
+                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-400">
+                        {p.logline || p.topic}
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="mt-5 space-y-2.5 border-t border-stone-800/80 pt-3">

@@ -4,14 +4,15 @@ import {
   ArrowLeft,
   BookOpen,
   Feather,
+  Image as ImageIcon,
   KeyRound,
-  Library,
   ListChecks,
   Loader2,
   Sliders,
 } from 'lucide-react';
 import { api } from './api';
 import { ApiSettingsModal } from './components/ApiSettingsModal';
+import { CoverCreatorStudio } from './components/CoverCreatorStudio';
 import { ProjectLibrary } from './components/ProjectLibrary';
 import { Stage0Config } from './components/Stage0Config';
 import { Stage1TocAndBible } from './components/Stage1TocAndBible';
@@ -19,7 +20,7 @@ import { Stage2Outline } from './components/Stage2Outline';
 import { Stage3WriterStudio } from './components/Stage3WriterStudio';
 import type { MetaResponse, ProjectFull, ProjectSummary, SettingsResponse } from './types';
 
-type ActiveTab = 'library' | 'stage0' | 'stage1' | 'stage2' | 'stage3';
+type ActiveTab = 'library' | 'stage0' | 'stage1' | 'stage2' | 'stage3' | 'cover';
 
 export const App: React.FC = () => {
   const [meta, setMeta] = useState<MetaResponse | null>(null);
@@ -171,6 +172,7 @@ export const App: React.FC = () => {
                   ['stage1', '1. Spis treści i Biblia', BookOpen, currentProject.chapters.length > 0 || currentProject.stage !== 'config'],
                   ['stage2', '2. Konspekt scen', ListChecks, currentProject.chapters.length > 0],
                   ['stage3', '3. Pisanie powieści', Feather, currentProject.stats.scene_count > 0],
+                  ['cover', 'Okładka i Tytułowa', ImageIcon, true],
                 ] as const
               ).map(([tabId, label, Icon, enabled]) => (
                 <button
@@ -408,6 +410,15 @@ export const App: React.FC = () => {
               const fresh = await api.getProject(currentProject.id);
               setCurrentProject(fresh);
             }}
+          />
+        ) : activeTab === 'cover' && currentProject ? (
+          <CoverCreatorStudio
+            project={currentProject}
+            onSavedProject={(updated) => {
+              setCurrentProject(updated);
+              refreshProjectsList();
+            }}
+            ensureApiKey={ensureApiKey}
           />
         ) : null}
       </div>

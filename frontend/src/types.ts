@@ -112,6 +112,52 @@ export type ProjectStage =
   | 'writing'
   | 'completed';
 
+export interface CoverDesign {
+  author_name: string;
+  series_name: string;
+  tagline: string;
+  publisher: string;
+  publication_place_and_year: string;
+  dedication: string;
+  epigraph_text: string;
+  epigraph_author: string;
+  blurb: string;
+  palette_id: string;
+  bg_color_start: string;
+  bg_color_mid: string;
+  bg_color_end: string;
+  accent_color: string;
+  text_color: string;
+  frame_style: string;
+  layout_style: string;
+  font_style: string;
+  overlay_dim: number;
+  vignette_strength: number;
+  art_prompt: string;
+  background_svg: string;
+  background_image_data_url: string;
+}
+
+export interface CoverCopySuggestion {
+  author_pen_name_suggestion: string;
+  series_name_suggestion: string;
+  tagline: string;
+  blurb: string;
+  dedication: string;
+  epigraph_text: string;
+  epigraph_author: string;
+  art_prompt_suggestion: string;
+}
+
+export interface CoverArtResponse {
+  mode: 'raster_ai' | 'svg_ai';
+  background_svg: string;
+  background_image_data_url: string;
+  suggested_bg_start?: string;
+  suggested_bg_end?: string;
+  suggested_accent?: string;
+}
+
 export interface ProjectSummary {
   id: string;
   title: string;
@@ -123,6 +169,7 @@ export interface ProjectSummary {
   target_pages: number;
   stage: ProjectStage;
   parameters: StoryParameters;
+  has_cover_image?: boolean;
   job_status: string;
   job_message: string;
   job_progress: number;
@@ -152,6 +199,8 @@ export interface ProjectFull {
   parameters: StoryParameters;
   story_bible: StoryBible;
   rolling_memory: Record<string, unknown>;
+  cover_design?: Partial<CoverDesign>;
+  has_cover_image?: boolean;
   job_status: string;
   job_message: string;
   job_progress: number;
